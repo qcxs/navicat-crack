@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 )
@@ -18,72 +17,17 @@ var (
 type patchSite struct {
 	FileOffset int
 	RVA        uint32
-	Method     string
-	Version    string
-}
-
-type knownBuild struct {
-	sha256  string
-	offset  int
-	version string
-}
-
-var knownBuilds = []knownBuild{
-	// 17.3.6 原版 / 已应用 S->T
-	{"fda4d35c0d5d6bac0e39464b71bb29f518fe299502329678e036b7363c135c59", 0x21626C5, "17.3.6"},
-	{"2495c9ab7834a2833d4c497fc656579423c2caff23ce463330d27e327b26b684", 0x21626C5, "17.3.6"},
-	// 18.0.6 原版 / 已应用 S->T（数据来自公开分析）
-	{"d34a8194da9f5a5459ab25a9323df7ec787cdddc90ad58b33bc62d0ca84a7207", 0x27EC415, "18.0.6"},
-	{"bfae31129cfc21d84295f667a7efe85ad96d5575211664105b969b228ef192a1", 0x27EC415, "18.0.6"},
-}
-
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	const hexdigits = "0123456789abcdef"
-	out := make([]byte, len(sum)*2)
-	for i, b := range sum {
-		out[i*2] = hexdigits[b>>4]
-		out[i*2+1] = hexdigits[b&15]
-	}
-	return string(out)
 }
 
 // locatePatchSite 定位公钥下标 364 的单字节补丁位置。
-// 优先匹配已知版本的完整 SHA-256，失败后使用 RTTI + 虚表 + 特征码自动定位。
+// 全程由特征推导，不依赖任何版本号或文件哈希：
+// RTTI 名 → TypeDescriptor → CompleteObjectLocator → 虚表 +0x30 → .pdata 函数范围 → 指令特征。
 func locatePatchSite(data []byte) (*patchSite, error) {
-	hash := sha256Hex(data)
-	var known *knownBuild
-	for i := range knownBuilds {
-		if knownBuilds[i].sha256 == hash {
-			known = &knownBuilds[i]
-			break
-		}
-	}
-
-	pe, peErr := parsePE(data)
-	if known != nil && peErr == nil {
-		if siteBytesOK(data, known.offset) {
-			rva, _ := pe.rvaFromOffset(known.offset)
-			return &patchSite{FileOffset: known.offset, RVA: rva, Method: "known-hash", Version: known.version}, nil
-		}
-	}
-	if peErr != nil {
-		return nil, peErr
+	pe, err := parsePE(data)
+	if err != nil {
+		return nil, err
 	}
 	return autoLocate(data, pe)
-}
-
-func siteBytesOK(data []byte, off int) bool {
-	if off <= 0 || off+5 > len(data) {
-		return false
-	}
-	if data[off] != 0x53 && data[off] != 0x54 {
-		return false
-	}
-	if data[off-1] != 0xB2 {
-		return false
-	}
-	return bytes.Equal(data[off+1:off+5], appendCallTail)
 }
 
 func autoLocate(data []byte, pe *peFile) (*patchSite, error) {
@@ -190,7 +134,7 @@ func findAppendSite(data []byte, pe *peFile, start, end uint32) *patchSite {
 	if !ok {
 		return nil
 	}
-	return &patchSite{FileOffset: off, RVA: rva, Method: "auto", Version: ""}
+	return &patchSite{FileOffset: off, RVA: rva}
 }
 
 // tailContextOK 检查目标附近是否存在 "Wa"(0x6157) 立即数或下标 0xC6 自引用，

@@ -363,11 +363,7 @@ func runAnalyze() *installState {
 		setText(hStatusBox, b.String())
 		return st
 	}
-	b.WriteString("[√] 找到 libcc.dll")
-	if st.BuildVersion != "" {
-		b.WriteString("（" + st.BuildVersion + "）")
-	}
-	b.WriteString("\r\n")
+	b.WriteString("[√] 找到 libcc.dll\r\n")
 
 	if st.BackupExists {
 		b.WriteString("[√] 已完成备份（libcc.dll.bak）\r\n")

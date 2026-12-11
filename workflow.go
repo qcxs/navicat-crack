@@ -29,12 +29,10 @@ type installState struct {
 	DLLExists    bool
 	BackupExists bool
 	Legacy       bool   // 存在旧方案的 .pkey 节
-	Supported    bool   // 成功定位到单字节补丁位置
+	Supported    bool   // 成功由特征推导出补丁位置
 	Patched      bool   // 补丁字节已是 0x54
 	PatchOffset  int    // 补丁文件偏移
 	PatchRVA     uint32 // 补丁 RVA
-	LocateMethod string // known-hash / auto
-	BuildVersion string // 已知版本号
 }
 
 func fileExists(p string) bool {
@@ -70,8 +68,6 @@ func (st *installState) inspect(data []byte) {
 	st.Supported = true
 	st.PatchOffset = site.FileOffset
 	st.PatchRVA = site.RVA
-	st.LocateMethod = site.Method
-	st.BuildVersion = site.Version
 	st.Patched = site.FileOffset < len(data) && data[site.FileOffset] == 0x54
 }
 
@@ -136,20 +132,8 @@ func applyPatch(dir string, logf func(string)) error {
 	if err != nil || len(check) != len(data) || check[st.PatchOffset] != 0x54 {
 		return fmt.Errorf("补丁写入后校验失败，请使用备份恢复")
 	}
-	logf(fmt.Sprintf("[完成] 已写入单字节补丁（文件偏移 0x%X，RVA 0x%X，定位方式：%s）",
-		st.PatchOffset, st.PatchRVA, locateMethodName(st.LocateMethod)))
+	logf(fmt.Sprintf("[完成] 已写入单字节补丁（文件偏移 0x%X，RVA 0x%X）", st.PatchOffset, st.PatchRVA))
 	return nil
-}
-
-func locateMethodName(method string) string {
-	switch method {
-	case "known-hash":
-		return "已知版本"
-	case "auto":
-		return "自动定位"
-	default:
-		return "未知"
-	}
 }
 
 func writeFileAtomic(path string, data []byte) error {
